@@ -144,7 +144,7 @@ class SystemState(TypedDict, total=False):
 
 class SystemStatus:
 
-    def __init__(self, configuration: ConfigurationInstance):
+    def __init__(self, configuration: Optional[ConfigurationInstance] = None):
         self.__logger = logging.getLogger(__name__ + '.' + self.__class__.__name__)
         self.__configuration = configuration
         self.__apc_info: Union[Dict[str, Any], bool, None] = None
@@ -181,7 +181,7 @@ class SystemStatus:
             except Exception:
                 pass
 
-        ports = self.__configuration.instance_ports
+        ports = self.__configuration.instance_ports if self.__configuration else {}
 
         info_systeme['host'] = {
             'hostname': hostname,
