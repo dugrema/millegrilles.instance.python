@@ -186,7 +186,7 @@ install_python_venv() {
   echo "[INFO] Verifier requirements python pour millegrilles, installer au besoin"
   pip3 install -r "${REPO_ROOT}/requirements.txt"
 
-  echo "[INFO] Fix oscrypto pour OpenSSL 3"
+  #echo "[INFO] Fix oscrypto pour OpenSSL 3"
   #OSCRYPTO_ZIP="${REPO_ROOT}/lib/oscrypto_130_fix_d5f3437ed24257895ae1edd9e503cfb352e635a8.zip"
   #if [ -f "$OSCRYPTO_ZIP" ]; then
   #  pip3 install "$OSCRYPTO_ZIP"
