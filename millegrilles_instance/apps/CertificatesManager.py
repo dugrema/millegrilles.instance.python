@@ -169,3 +169,11 @@ class CertificatesManager:
             pem_file.write(key_pem)
             pem_file.write("\n")
             pem_file.write(cert_pem)
+
+        # Save X25519 private key to separate file
+        x25519_pem_bytes = cle_certificat.private_x25519_bytes()
+        if x25519_pem_bytes is not None:
+            xkey_path = secrets_path / "manager.xkey.pem"
+            with open(xkey_path, "w") as xkey_file:
+                xkey_file.write(x25519_pem_bytes.decode('utf-8'))
+            self.__logger.debug(f"Manager X25519 private key saved to {xkey_path}")

@@ -79,7 +79,7 @@ def main():
     idmg = cle_ca.enveloppe.idmg
     print(f"[INFO] Retrieved INSTANCE_ID {instance_id} and IDMG {idmg} from Signing CA")
 
-    csr_genere = CleCsrGenere.build(cn=instance_id, idmg=idmg, type_genere=TypeGenere.ED25519)
+    csr_genere = CleCsrGenere.build(cn=instance_id, idmg=idmg, type_genere=TypeGenere.ED25519, generer_x25519=True)
 
     # 3. Sign the CSR
     builder = CertificateBuilder()
@@ -100,6 +100,14 @@ def main():
         f.write(node_key_pem)
         f.write("".join(node_cert_pems))
         f.write("\n")
+
+    # 5. Save the independent X25519 encryption key (loaded by manager via BusConfiguration as manager.xkey.pem)
+    xkey_pem_path = os.path.join(millegrilles_root, "secrets/manager.xkey.pem")
+    x25519_pem = csr_genere.get_pem_cle_x25519()
+    if x25519_pem is not None:
+        with open(xkey_pem_path, 'w') as f:
+            f.write(x25519_pem)
+        print(f"[OK] X25519 encryption key written to {xkey_pem_path}")
 
     print(f"[OK] Node certificate and key written to {node_pem_path}")
 

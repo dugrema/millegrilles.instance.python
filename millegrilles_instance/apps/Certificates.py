@@ -217,7 +217,8 @@ async def signer_module_core(producer: MilleGrillesPikaMessageProducer, context:
     config = context.configuration
     instance_id = config.instance_id
     idmg = config.idmg
-    clecsr = CleCsrGenere.build(instance_id, idmg)
+    # Generate CSR with independent X25519 encryption key
+    clecsr = CleCsrGenere.build(instance_id, idmg, generer_x25519=True)
     csr_str = clecsr.get_pem_csr()
 
     configuration_cert['csr'] = csr_str
@@ -228,8 +229,18 @@ async def signer_module_core(producer: MilleGrillesPikaMessageProducer, context:
     reponse = message_reponse.parsed
     certificat = reponse['certificat']
 
+    # Load X25519 private key if available
+    x25519_key_pem = clecsr.get_pem_cle_x25519()
+    x25519_private_key = None
+    if x25519_key_pem is not None:
+        from cryptography.hazmat.primitives.serialization import load_pem_private_key
+        x25519_private_key = load_pem_private_key(
+            x25519_key_pem.encode('utf-8'),
+            password=None,
+        )
+
     # Confirmer correspondance entre certificat et cle
-    clecertificat = CleCertificat.from_pems(clecsr.get_pem_cle(), ''.join(certificat))
+    clecertificat = CleCertificat.from_pems(clecsr.get_pem_cle(), ''.join(certificat), cle_x25519_privee=x25519_private_key)
     if clecertificat.cle_correspondent() is False:
         raise Exception("Erreur cert/cle ne correspondent pas")
 
@@ -263,9 +274,8 @@ def signer_module_certissuer(config: ConfigurationInstance, cert_config: Certifi
     instance_id = certificat.subject_common_name
     idmg = certificat.idmg
 
-    # instance_id = config.instance_id
-    # idmg = config.idmg
-    cle_csr = CleCsrGenere.build(instance_id, idmg)
+    # Generate CSR with independent X25519 encryption key
+    cle_csr = CleCsrGenere.build(instance_id, idmg, generer_x25519=True)
     csr_str = cle_csr.get_pem_csr()
 
     cert_request: dict = cert_config.copy()
@@ -280,7 +290,17 @@ def signer_module_certissuer(config: ConfigurationInstance, cert_config: Certifi
     response_message = response.json()
     certificat = response_message['certificat']
 
-    clecertificat = CleCertificat.from_pems(cle_csr.get_pem_cle(), ''.join(certificat))
+    # Load X25519 private key if available
+    x25519_key_pem = cle_csr.get_pem_cle_x25519()
+    x25519_private_key = None
+    if x25519_key_pem is not None:
+        from cryptography.hazmat.primitives.serialization import load_pem_private_key
+        x25519_private_key = load_pem_private_key(
+            x25519_key_pem.encode('utf-8'),
+            password=None,
+        )
+
+    clecertificat = CleCertificat.from_pems(cle_csr.get_pem_cle(), ''.join(certificat), cle_x25519_privee=x25519_private_key)
     if clecertificat.cle_correspondent() is False:
         raise Exception("Erreur cert/cle ne correspondent pas")
 
@@ -431,6 +451,14 @@ async def renew_certificates(context: InstanceContext) -> list[dict]:
                     key_file.write(key_pem)
                 with open(cert_path, "w") as cert_file:
                     cert_file.write(cert_pem)
+
+                # Save X25519 private key to separate file
+                x25519_pem_bytes = cle_certificat.private_x25519_bytes()
+                if x25519_pem_bytes is not None:
+                    xkey_path = secrets_path / f"{cert_config_copy['name']}.xkey.pem"
+                    with open(xkey_path, "w") as xkey_file:
+                        xkey_file.write(x25519_pem_bytes.decode('utf-8'))
+                    LOGGER.debug(f"X25519 private key saved to {xkey_path}")
             else:
                 # Combined key/cert pem file
                 pem_path = secrets_path / f"{cert_config_copy['name']}.pem"
@@ -438,6 +466,14 @@ async def renew_certificates(context: InstanceContext) -> list[dict]:
                     pem_file.write(key_pem)
                     pem_file.write("\n")
                     pem_file.write(cert_pem)
+
+                # Save X25519 private key to separate file
+                x25519_pem_bytes = cle_certificat.private_x25519_bytes()
+                if x25519_pem_bytes is not None:
+                    xkey_path = secrets_path / f"{cert_config_copy['name']}.xkey.pem"
+                    with open(xkey_path, "w") as xkey_file:
+                        xkey_file.write(x25519_pem_bytes.decode('utf-8'))
+                    LOGGER.debug(f"X25519 private key saved to {xkey_path}")
 
             LOGGER.debug(f"Certificate {cert_config_copy['name']} renewed")
             renewed_config.append(cert_config_copy)

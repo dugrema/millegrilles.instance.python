@@ -46,7 +46,7 @@ def main():
     idmg = config['IDMG']
 
     # 1. Generate and print the CSR, wait for Certificate PEM
-    csr_genere = CleCsrGenere.build(cn=instance_id, idmg=idmg, type_genere=TypeGenere.ED25519)
+    csr_genere = CleCsrGenere.build(cn=instance_id, idmg=idmg, type_genere=TypeGenere.ED25519, generer_x25519=True)
 
     print(f"Use this CSR to generate the node manager certificate\n{csr_genere.get_pem_csr()}\nPaste the new certificate here, press CTRL+D on a new line (ENTER) to submit.")
 
@@ -72,6 +72,17 @@ def main():
         f.write(csr_genere.get_pem_cle())
         f.write("\n".join(cert.chaine_pem()))
         f.write("\n")
+
+    # 4. Save the independent X25519 encryption key (loaded by manager as manager.xkey.pem)
+    xkey_pem_path = os.path.join(millegrilles_root, "secrets/manager.xkey.pem")
+    x25519_pem = csr_genere.get_pem_cle_x25519()
+    if x25519_pem is not None:
+        with open(xkey_pem_path, 'w') as f:
+            f.write(x25519_pem)
+        if cert.get_x25519_public_key_from_cert() is None:
+            print("[WARN] The signed certificate does not contain the X25519 encryption key extension. "
+                  "v2 encryption will not be available for this node.")
+        print(f"[OK] X25519 encryption key written to {xkey_pem_path}")
 
     print(f"[OK] Node certificate and key written to {node_pem_path}")
 
