@@ -1,6 +1,6 @@
 services:
   ceduleur:
-    image: nexus.maple.maceroc.com/docker_millegrilles/millegrilles/midcompte_python:2026.8.44
+    image: nexus.maple.maceroc.com/docker_millegrilles/millegrilles/midcompte_python:2026.8.45
     x-millegrilles-certificat:
       roles:
         - ceduleur

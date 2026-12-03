@@ -503,6 +503,16 @@ install_protege_instance() {
   # ,Run manager to generate certificates/passwords
   "${PATH_VENV}/bin/python3" -m millegrilles_instance --config "${MILLEGRILLES_ROOT}" --init
 
+  # Generate X448+ML-KEM-1024 backup key pair (PQC backup key distribution)
+  echo "[INFO] Generating X448+ML-KEM-1024 backup key pair"
+  BACKUP_KEY_SCRIPT="${REPO_ROOT}/bin/backup/generate_key.sh"
+  if [ -f "$BACKUP_KEY_SCRIPT" ]; then
+    "${BACKUP_KEY_SCRIPT}" "${MILLEGRILLES_ROOT}/secrets/backup_key" 2>/dev/null
+    echo "[OK] Backup key pair generated (password printed above — keep it secure)"
+  else
+    echo "[WARN] generate_key.sh not found at $BACKUP_KEY_SCRIPT — backup keys not generated"
+  fi
+
   # Note : the download can take a while so this makes sure we don't starts services that are not already on disk
   echo "[INFO] Download all the required images"
   docker compose -f "${MILLEGRILLES_ROOT}/etc/compose/include/protege_service_deps.yml" pull

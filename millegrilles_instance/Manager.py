@@ -5,6 +5,7 @@ from asyncio import TaskGroup
 from subprocess import CalledProcessError
 from typing import Optional
 
+from cryptography.hazmat.primitives.asymmetric.x448 import X448PublicKey
 from cryptography.x509 import ExtensionNotFound
 
 from millegrilles_instance.Interfaces import MgbusHandlerInterface
@@ -209,6 +210,12 @@ class InstanceManager:
         except:
             self.__logger.exception("Error during initial information exchange after connection to mgbus")
 
+        # Push backup public key to topology handler (PQC backup key distribution)
+        try:
+            await self.push_backup_public_key_to_topology()
+        except Exception:
+            self.__logger.exception("Error pushing backup public key to topology")
+
         # Refresh certificates using bus (e.g. when local certissuer not available)
         await renew_certificates(self.context)
 
@@ -295,3 +302,76 @@ class InstanceManager:
                 else:
                     self.__logger.error("Timed out requesting ficheMillegrille, fiche not updated")
                     return
+
+    async def push_backup_public_key_to_topology(self):
+        """
+        Load the X448+ML-KEM-1024 backup public keys from secrets/ and push
+        them to the topology handler via setBackupPublicKey command on the MQ bus.
+
+        This implements §14.3 of the PQC design: the instance manager uploads its
+        backup public key so the topology can distribute it to all domains.
+
+        The command is idempotent — the topology rejects duplicate keys.
+        """
+        import base64
+        from cryptography.hazmat.primitives.serialization import load_pem_public_key
+        from cryptography.exceptions import UnsupportedAlgorithm
+
+        secrets_path = self.__context.configuration.path_millegrilles / "secrets"
+        x448_pub_path = secrets_path / "backup_key_x448.pem"
+        mlkem_pub_path = secrets_path / "backup_key_mlkem1024.pem"
+
+        # Skip if backup key files don't exist yet (will retry later or on next restart)
+        if not x448_pub_path.exists() or not mlkem_pub_path.exists():
+            self.__logger.debug("Backup public key files not found — skipping topology push")
+            return
+
+        # Load X448 public key
+        try:
+            with open(x448_pub_path, 'rb') as f:
+                x448_pub = load_pem_public_key(f.read())
+            if not isinstance(x448_pub, X448PublicKey):
+                self.__logger.warning("X448 public key file does not contain an X448 key — skipping")
+                return
+            pub_key_classical = base64.urlsafe_b64encode(x448_pub.public_bytes_raw()).rstrip(b'=').decode('ascii')
+        except (UnsupportedAlgorithm, Exception) as e:
+            self.__logger.warning("Failed to load X448 public key: %s — skipping", e)
+            return
+
+        # Load ML-KEM-1024 public key (raw 1568-byte format)
+        try:
+            with open(mlkem_pub_path, 'rb') as f:
+                mlkem_pub = load_pem_public_key(f.read())
+            pub_key_pq = base64.urlsafe_b64encode(mlkem_pub.public_bytes_raw()).rstrip(b'=').decode('ascii')
+        except (UnsupportedAlgorithm, Exception) as e:
+            self.__logger.warning("Failed to load ML-KEM-1024 public key: %s — skipping", e)
+            return
+
+        self.__logger.info("Pushing backup public key (X448+ML-KEM-1024) to topology handler")
+
+        producer = await asyncio.wait_for(self.__context.get_producer(), 3)
+        for i in range(3):
+            try:
+                await producer.command(
+                    {
+                        'algo_classical': 'x448',
+                        'algo_pq': 'mlkem-1024',
+                        'pub_key_classical': pub_key_classical,
+                        'pub_key_pq': pub_key_pq,
+                    },
+                    Constantes.DOMAINE_CORE_TOPOLOGIE,
+                    'setBackupPublicKey',
+                    exchange=Constantes.SECURITE_PROTEGE,
+                    timeout=5,
+                )
+                self.__logger.info("Backup public key pushed to topology successfully")
+                return
+            except asyncio.TimeoutError:
+                if i < 2:
+                    self.__logger.warning("Timeout pushing backup public key, retrying...")
+                    await asyncio.sleep(5)
+                else:
+                    self.__logger.error("Timed out pushing backup public key to topology")
+            except Exception as e:
+                self.__logger.error("Error pushing backup public key to topology: %s", e)
+                return

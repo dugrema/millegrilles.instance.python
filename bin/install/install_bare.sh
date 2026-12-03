@@ -262,6 +262,16 @@ install_public_instance() {
   # "${PATH_VENV}/bin/python3" bin/x509/request_satellite.py
   "${PATH_VENV}/bin/python3" bin/x509/manager_request.py
 
+  # Generate X448+ML-KEM-1024 backup key pair (PQC backup key distribution)
+  echo "[INFO] Generating X448+ML-KEM-1024 backup key pair"
+  BACKUP_KEY_SCRIPT="${REPO_ROOT}/bin/backup/generate_key.sh"
+  if [ -f "$BACKUP_KEY_SCRIPT" ]; then
+    "${BACKUP_KEY_SCRIPT}" "${MILLEGRILLES_ROOT}/secrets/backup_key" 2>/dev/null
+    echo "[OK] Backup key pair generated (password printed above — keep it secure)"
+  else
+    echo "[WARN] generate_key.sh not found at $BACKUP_KEY_SCRIPT — backup keys not generated"
+  fi
+
   # Initialize the local filehost repository
   mkdir -p "${MILLEGRILLES_ROOT}/var/filehost/files/${IDMG}"
 
