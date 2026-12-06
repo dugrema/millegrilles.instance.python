@@ -173,7 +173,7 @@ preflight_check() {
 install_python_venv() {
   local PATH_VENV=$1
   echo "[INFO] Configurer venv python3, venv et dependances sous ${PATH_VENV}"
-  python3 -m venv --system-site-packages "$PATH_VENV"
+  python3 -m venv "$PATH_VENV"
 
   echo "Activer venv ${PATH_VENV}"
   source "${PATH_VENV}/bin/activate"

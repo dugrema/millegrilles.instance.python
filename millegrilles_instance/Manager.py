@@ -6,6 +6,7 @@ from subprocess import CalledProcessError
 from typing import Optional
 
 from cryptography.hazmat.primitives.asymmetric.x448 import X448PublicKey
+from cryptography.hazmat.primitives.asymmetric import mlkem
 from cryptography.x509 import ExtensionNotFound
 
 from millegrilles_instance.Interfaces import MgbusHandlerInterface
@@ -338,10 +339,13 @@ class InstanceManager:
             self.__logger.warning("Failed to load X448 public key: %s — skipping", e)
             return
 
-        # Load ML-KEM-1024 public key (raw 1568-byte format)
+        # Load ML-KEM-1024 public key (cryptography 51+ supports ML-KEM natively)
         try:
             with open(mlkem_pub_path, 'rb') as f:
                 mlkem_pub = load_pem_public_key(f.read())
+            if not isinstance(mlkem_pub, mlkem.MLKEM1024PublicKey):
+                self.__logger.warning("ML-KEM-1024 public key file does not contain ML-KEM-1024 key — skipping")
+                return
             pub_key_pq = base64.urlsafe_b64encode(mlkem_pub.public_bytes_raw()).rstrip(b'=').decode('ascii')
         except (UnsupportedAlgorithm, Exception) as e:
             self.__logger.warning("Failed to load ML-KEM-1024 public key: %s — skipping", e)
