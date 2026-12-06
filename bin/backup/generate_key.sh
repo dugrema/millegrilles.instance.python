@@ -27,7 +27,7 @@
 
 set -euo pipefail
 
-if [ $# -ne 1 ]; then
+if [ $# -lt 1 ] || [ $# -gt 2 ]; then
     echo "Usage: $(basename "$0") <key_file_prefix>" >&2
     echo "  Produces: <prefix>_x448.pem  +  <prefix>_mlkem1024.pem" >&2
     exit 1
@@ -38,6 +38,8 @@ x448_priv="${prefix}_x448_private.pem"
 x448_pub="${prefix}_x448.pem"
 mlkem_priv="${prefix}_mlkem1024_private.pem"
 mlkem_pub="${prefix}_mlkem1024.pem"
+
+password=$2
 
 # --- Validate OpenSSL supports both algorithms ---
 if ! openssl genpkey -algorithm X448 -out /dev/null 2>/dev/null; then
@@ -51,7 +53,9 @@ if ! openssl genpkey -algorithm ML-KEM-1024 -out /dev/null 2>/dev/null; then
 fi
 
 # --- Generate random password (48 bytes, base64url for safe handling) ---
-password=$(openssl rand -base64 32 | tr -d '/+=' | head -c 48)
+if [ -z "$password" ]; then
+    password=$(openssl rand -base64 32 | tr -d '/+=' | head -c 48)
+fi
 
 # --- Generate and encrypt X448 private key ---
 if ! openssl genpkey -algorithm X448 -out "$x448_priv" -aes-256-cbc -pass "pass:${password}" 2>/dev/null; then

@@ -506,9 +506,9 @@ install_protege_instance() {
   # Generate X448+ML-KEM-1024 backup key pair (PQC backup key distribution)
   echo "[INFO] Generating X448+ML-KEM-1024 backup key pair"
   BACKUP_KEY_SCRIPT="${REPO_ROOT}/bin/backup/generate_key.sh"
-  if [ -f "$BACKUP_KEY_SCRIPT" ]; then
-    "${BACKUP_KEY_SCRIPT}" "${MILLEGRILLES_ROOT}/secrets/backup_key" 2>/dev/null
-    echo "[OK] Backup key pair generated (password printed above — keep it secure)"
+  if [ -f "$BACKUP_KEY_SCRIPT" ] && [ -n "$password" ]; then
+    "${BACKUP_KEY_SCRIPT}" "${MILLEGRILLES_ROOT}/secrets/backup_key" "$password"
+    echo "[OK] Backup key pair generated"
   else
     echo "[WARN] generate_key.sh not found at $BACKUP_KEY_SCRIPT — backup keys not generated"
   fi
@@ -554,18 +554,22 @@ install_protege_instance() {
   echo "[OK] Protege installation complete, IDMG=${IDMG}."
   echo
   if [ -f "${MILLEGRILLES_ROOT}/secrets/certissuer/${IDMG}/cakey.pem" ]; then
-    echo "------------------------------------------------------------------------------"
+    echo "# ------------------------------------------------------------------------------"
     echo "# Certificate Authority (CA) PEM File"
-    echo "# ${MILLEGRILLES_ROOT}/secrets/certissuer/${IDMG}/cakey.pem"
     cat "${MILLEGRILLES_ROOT}/secrets/certissuer/${IDMG}/cakey.pem"
-    echo "------------------------------------------------------------------------------"
-    echo "CA Password: $password"
-    echo "------------------------------------------------------------------------------"
+    echo "# ------------------------------------------------------------------------------"
+    echo "# Ensure you keep a copy of the following password and files. They are required for proper operation."
+    echo "# CA Key file"
+    echo "# ${MILLEGRILLES_ROOT}/secrets/certissuer/${IDMG}/cakey.pem"
+    echo "# Backup key files"
+    ls "${MILLEGRILLES_ROOT}"/secrets/backup_key_*_private.pem
+    echo "# CA / Backup Password: $password"
+    echo "# ------------------------------------------------------------------------------"
     echo
-    echo "IMPORTANT: Save the password (above) and ca.pem file content! The password is not saved anywhere."
+    echo "IMPORTANT: Save the password (above)! The password is not saved anywhere."
     echo "!! The PASSWORD is ONLY shown here !!"
-    echo "Both the password and CA file are required for future operations (restoring backups, system updates, deploying secure nodes, etc)."
-    echo "To increase security, store the ca.pem file and the password separately."
+    echo "The password, backup and CA files are required for future operations (restoring backups, system updates, deploying secure nodes, etc)."
+    echo "To increase security, store the PEM files separately from the password."
   fi
   echo
   echo "[INFO] Server url: https://${INSTANCE_DOMAIN}."
