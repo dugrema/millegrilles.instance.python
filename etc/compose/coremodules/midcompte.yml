@@ -1,6 +1,6 @@
 services:
   midcompte:
-    image: nexus.maple.maceroc.com/docker_millegrilles/millegrilles/midcompte_python:2026.8.45
+    image: nexus.maple.maceroc.com/docker_millegrilles/millegrilles/midcompte_python:2026.8.48
     x-millegrilles-certificat:
       roles:
         - midcompte
