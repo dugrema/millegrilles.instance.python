@@ -252,7 +252,7 @@ async def check_certissuer_available(context: InstanceContext):
     url_issuer = f"{config.certissuer_url}/hosting"
     timeout = ClientTimeout(3)
     if url_issuer.startswith('https'):
-        connector = TCPConnector(ssl=context.ssl_context)
+        connector = TCPConnector(ssl=context.ssl_client_context)
         session = ClientSession(timeout=timeout, connector=connector)
         session.verify = True
     else:

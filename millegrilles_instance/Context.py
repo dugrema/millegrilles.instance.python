@@ -247,7 +247,7 @@ class InstanceContext(MilleGrillesBusContext):
             self.__loop.call_soon_threadsafe(self.__reload_done.set)
 
     def ssl_session(self, timeout: Optional[aiohttp.ClientTimeout] = None):
-        ssl_context = self.ssl_context
+        ssl_context = self.ssl_client_context
         if ssl_context is None:
             raise ValueNotAvailable()
         connector = aiohttp.TCPConnector(ssl=ssl_context)
