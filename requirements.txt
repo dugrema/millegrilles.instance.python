@@ -12,4 +12,4 @@ pytest-asyncio==1.5.0
 #pycryptodome>=4.7.0,<5
 
 --extra-index-url https://libs.millegrilles.com/python/dist
-millegrilles-messages>=2026.8.35
+millegrilles-messages>=2026.8.36
