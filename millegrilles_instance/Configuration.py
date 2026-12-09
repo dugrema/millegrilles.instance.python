@@ -133,6 +133,7 @@ class ConfigurationInstance(MilleGrillesBusConfiguration):
         # Default uses a combined key/cert pem file
         self.key_path = self.__path_millegrilles / 'secrets/manager.pem'
         self.ca_path = self.__path_millegrilles / 'etc/millegrille.pem'
+        self.xkey_path = self.__path_millegrilles / 'secrets/manager.xkey.pem'
         self.mq_hostname = 'localhost'
         self.redis_hostname = 'localhost'
         self.redis_password_path = self.__path_millegrilles / 'secrets/redis.txt'
@@ -161,14 +162,14 @@ class ConfigurationInstance(MilleGrillesBusConfiguration):
         config = ConfigurationInstance(args)
         config.parse_config()
         config.parse_args(args)
-        config.reload()
+        config.reload(True)
         return config
 
-    def reload(self):
+    def reload(self, fail_fast=False):
         """
         Reload values from config files
         """
-        super().reload()
+        super().reload(fail_fast=fail_fast)
         self.reload_config_env()
 
     @property
