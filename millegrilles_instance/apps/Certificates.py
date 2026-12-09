@@ -85,7 +85,7 @@ def load_compose_files(securite: str, configuration: ConfigurationInstance) -> l
     elif securite == MillegrillesConstantes.SECURITE_SECURE:
         filename = 'node-secure.yml'
     else:
-        raise ValueError("Unsupported security type")
+        raise ValueError(f"Unsupported security type: {securite}")
 
     compose_file_nodetype = configuration.path_millegrilles / "etc/compose/middleware" / filename
     config_nodetype = load_yaml_recursive(compose_file_nodetype)
