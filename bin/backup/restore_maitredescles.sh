@@ -73,6 +73,7 @@ MG_PASSWORD=""
 if [ -f "${MILLEGRILLES_ROOT}/ca.pem" ]; then
     MG_PASSWORD=$(grep -i "Backup Password" "${MILLEGRILLES_ROOT}/ca.pem" | head -n 1 | sed -E 's/.*Password:[[:space:]]*//')
 fi
+# Note: the password in DEV is available from ca.pem - this is a shortcut, not mandatory
 #if [ -z "$MG_PASSWORD" ]; then
 #    echo "Password not found: expected a 'CA / Backup Password:' line in ${MILLEGRILLES_ROOT}/ca.pem"
 #    exit 1
@@ -96,6 +97,7 @@ APP_YAML="${MILLEGRILLES_ROOT}/etc/compose/applications.yml"
 docker compose -f "$APP_YAML" down $SERVICE_NAME
 
 if [ -n "$MG_PASSWORD" ]; then
+  # DEV mode, the password was saved in the ca.pem file (HIGHLY INSECURE - DO NOT USE IN PROD)
   # 'script' provides a pty so the binary's rpassword prompts work; passwords are piped in.
   { for _ in $(seq "$PROMPTS"); do echo "$MG_PASSWORD"; done; } | \
       script -qec "docker compose -f $APP_YAML run -e RUST_LOG --rm $SERVICE_NAME ./${EXEC_NAME} ${RESTORE_ARGS}" /dev/null
