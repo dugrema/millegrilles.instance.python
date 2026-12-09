@@ -14,6 +14,7 @@ services:
       - INSTANCE_ID=${INSTANCE_ID}
       - CA_PATH=/run/secrets/pki.millegrille.cert
       - KEY_PATH=/run/secrets/key_cert.pem
+      - XKEY_PATH=/run/secrets/xkey.pem
       - MQ_HOSTNAME=mq
       - MQ_PORT=${MQ_PORT}
       - REDIS_HOSTNAME=redis
@@ -32,6 +33,8 @@ services:
     secrets:
       - source: ceduleur
         target: key_cert.pem
+      - source: ceduleur_xkey
+        target: xkey.pem
     networks:
       - app_net
     depends_on:
@@ -46,6 +49,8 @@ configs:
 secrets:
   ceduleur:
     file: ${MILLEGRILLES_ROOT}/secrets/ceduleur.pem
+  ceduleur_xkey:
+    file: ${MILLEGRILLES_ROOT}/secrets/ceduleur.xkey.pem
 
 networks:
   app_net:
