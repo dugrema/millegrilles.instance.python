@@ -39,7 +39,7 @@ x448_pub="${prefix}_x448.pem"
 mlkem_priv="${prefix}_mlkem1024_private.pem"
 mlkem_pub="${prefix}_mlkem1024.pem"
 
-password=$2
+#password=$2
 
 # --- Validate OpenSSL supports both algorithms ---
 if ! openssl genpkey -algorithm X448 -out /dev/null 2>/dev/null; then
@@ -53,9 +53,7 @@ if ! openssl genpkey -algorithm ML-KEM-1024 -out /dev/null 2>/dev/null; then
 fi
 
 # --- Generate random password (48 bytes, base64url for safe handling) ---
-if [ -z "$password" ]; then
-    password=$(openssl rand -base64 32 | tr -d '/+=' | head -c 48)
-fi
+password=$(openssl rand -base64 32 | tr -d '/+=' | head -c 48)
 
 # --- Generate and encrypt X448 private key ---
 if ! openssl genpkey -algorithm X448 -out "$x448_priv" -aes-256-cbc -pass "pass:${password}" 2>/dev/null; then
