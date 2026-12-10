@@ -14,6 +14,7 @@ services:
     environment:
       - WEB_PORT=2444
       - KEY_PEM=/run/secrets/key_cert.pem
+      - XKEY_PEM=/run/secrets/xkey.pem
       - MQ_URL=https://mq:8443/rabbitmq
     deploy:
       resources:
@@ -29,6 +30,8 @@ services:
     secrets:
       - source: midcompte
         target: key_cert.pem
+      - source: midcompte_xkey
+        target: xkey.pem
       - source: passwd_mongo
         target: passwd.mongo.txt
       - source: passwd_mqadmin
@@ -48,6 +51,8 @@ configs:
 secrets:
   midcompte:
     file: ${MILLEGRILLES_ROOT}/secrets/midcompte.pem
+  midcompte_xkey:
+    file: ${MILLEGRILLES_ROOT}/secrets/midcompte.xkey.pem
   passwd_mongo:
     file: ${MILLEGRILLES_ROOT}/secrets/mongo.txt
   passwd_mqadmin:
