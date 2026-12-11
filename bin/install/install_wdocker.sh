@@ -505,7 +505,7 @@ install_protege_instance() {
 
   # Generate X448+ML-KEM-1024 backup key pair (PQC backup key distribution)
   echo "[INFO] Generating X448+ML-KEM-1024 backup key pair"
-  BACKUP_KEY_SCRIPT="${REPO_ROOT}/bin/backup/generate_key.sh"
+  BACKUP_KEY_SCRIPT="${REPO_ROOT}/bin/backup/generate_backup_keys.sh"
   if [ -f "$BACKUP_KEY_SCRIPT" ] && [ -n "$password" ]; then
     "${BACKUP_KEY_SCRIPT}" "${MILLEGRILLES_ROOT}/secrets/backup_key" "$password"
     echo "[OK] Backup key pair generated"
