@@ -18,6 +18,7 @@ TYPE="protege"
 FICHE_URL=""
 EXISTING_CA_CERT=""
 CA_MASTER_KEY=""
+CLE_ALGO="x25519"
 
 # Check if all apt packages are installed and docker is available to the user
 "${REPO_ROOT}/bin/install/env_check.sh"
@@ -34,6 +35,7 @@ usage() {
   echo "  --fiche <url>      URL of the fiche file (required for non-protege types)"
   echo "  --ca <path>        Path to an existing Root CA certificate"
   echo "  --cakey <path>     Path to the system's master key with CA certificate - password to be provided in console"
+  echo "  --cle-algo <algo>  Encryption key algorithm for module certificates: x25519, x448, secp384r1, secp521r1 (default: x25519)"
   echo "  --help             Display this help message"
   exit 0
 }
@@ -47,11 +49,18 @@ while [[ "$#" -gt 0 ]]; do
     --fiche) FICHE_URL="$2"; shift ;;
     --ca) EXISTING_CA_CERT="$2"; shift ;;
     --cakey) CA_MASTER_KEY="$2"; shift ;;
+    --cle-algo) CLE_ALGO="$2"; shift ;;
     --help) usage; exit 1 ;;
     *) echo "Unknown parameter: $1"; usage; exit 1 ;;
   esac
   shift
 done
+
+# Validate encryption key algorithm
+case "$CLE_ALGO" in
+  x25519|x448|secp384r1|secp521r1) ;;
+  *) echo "[ERROR] Invalid --cle-algo: $CLE_ALGO (expected x25519, x448, secp384r1 or secp521r1)"; exit 1 ;;
+esac
 
 export MILLEGRILLES_ROOT
 export INSTANCE_NAME
@@ -117,6 +126,7 @@ save_configenv() {
     echo "CERTISSUER_URL=\"${CERTISSUER_URL}\""
     echo "REDIS_URL=\"rediss://localhost:6379\""
     echo "SECURITE=\"${SECURITE}\""
+    echo "MG_CLE_ALGO_CLASSIQUE=\"${CLE_ALGO}\""
     if [ "$TYPE" != "protege" ]; then
       echo "MQ_HOSTNAME=${MQ_HOSTNAME}"
       echo "MQ_PORT=${MQ_PORT}"
@@ -467,7 +477,8 @@ install_protege_instance() {
   "${PATH_VENV}/bin/python3" bin/x509/manager_protege.py \
     --millegrilles-root "${MILLEGRILLES_ROOT}" \
     --ca-pem "${MILLEGRILLES_ROOT}/secrets/certissuer/${IDMG}/signing.pem" \
-    --instance-id $INSTANCE_ID
+    --instance-id $INSTANCE_ID \
+    --cle-algo "$CLE_ALGO"
 
   # Get IDMG for configuration
   IDMG=$("${PATH_VENV}/bin/python3" bin/utils/get_idmg.py "${MILLEGRILLES_ROOT}/etc/millegrille.pem")

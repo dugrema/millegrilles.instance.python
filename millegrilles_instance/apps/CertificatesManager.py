@@ -11,7 +11,7 @@ from millegrilles_messages.messages import Constantes as MilleGrillesConstantes
 from millegrilles_instance.Context import InstanceContext
 from millegrilles_instance.SystemdUtil import restart_compose_applications, restart_middleware, restart_nginx
 from millegrilles_instance.apps.Certificates import renew_certificates, signer_module_certissuer, signer_module_core, \
-    check_certissuer_available, CertificateConfiguration
+    check_certissuer_available, algo_chiffrement_certificat, CertificateConfiguration
 
 
 class CertificatesManager:
@@ -122,11 +122,29 @@ class CertificatesManager:
     async def __conditional_renew_manager(self):
         signing_key = self.__context.signing_key
         expiration_info = signing_key.enveloppe.calculer_expiration()
-        if expiration_info.get('renouveler'):
+        algo_change = self.__manager_algo_policy_change()
+        if expiration_info.get('renouveler') or algo_change:
             self.__logger.debug(f"Manager certificate can be renewed, expires on {signing_key.enveloppe.not_valid_after}")
             await self.__renew_manager_certificate()
             self.__logger.debug(f"Manager certificate renewed, reloading configuration")
             await self.__context.reload_wait()
+
+    def __manager_algo_policy_change(self) -> bool:
+        """
+        True si l'algorithme de chiffrage (extension X-Key) du certificat manager
+        differe de la politique courante MG_CLE_ALGO_CLASSIQUE (config.env modifie
+        par un editeur de texte — le renouvellement force suit au cycle suivant).
+        """
+        try:
+            algo_courant = self.__context.configuration.cle_algo_classique
+        except ValueError as e:
+            self.__logger.error(f"Politique de chiffrage invalide: {e}")
+            return False
+        algo_emis = algo_chiffrement_certificat(self.__context.signing_key.enveloppe)
+        if algo_emis is not None and algo_emis != algo_courant:
+            self.__logger.info(f"Manager certificate: algorithme de chiffrage {algo_emis} -> {algo_courant} (MG_CLE_ALGO_CLASSIQUE), renouvellement force")
+            return True
+        return False
 
     async def __renew_manager_certificate(self):
         if self.__context.securite in [MilleGrillesConstantes.SECURITE_PROTEGE, MilleGrillesConstantes.SECURITE_SECURE]:
@@ -170,10 +188,10 @@ class CertificatesManager:
             pem_file.write("\n")
             pem_file.write(cert_pem)
 
-        # Save X25519 private key to separate file
-        x25519_pem_bytes = cle_certificat.private_x25519_bytes()
-        if x25519_pem_bytes is not None:
+        # Save encryption private key to separate file (X25519/X448/P-384/P-521 — PKCS#8, algo detecte au chargement)
+        xkey_pem_bytes = cle_certificat.private_x25519_bytes()
+        if xkey_pem_bytes is not None:
             xkey_path = secrets_path / "manager.xkey.pem"
             with open(xkey_path, "w") as xkey_file:
-                xkey_file.write(x25519_pem_bytes.decode('utf-8'))
-            self.__logger.debug(f"Manager X25519 private key saved to {xkey_path}")
+                xkey_file.write(xkey_pem_bytes.decode('utf-8'))
+            self.__logger.debug(f"Manager encryption private key saved to {xkey_path}")

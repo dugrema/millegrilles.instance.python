@@ -24,8 +24,15 @@ def main():
     parser.add_argument("--days", type=int, default=31, help="Validity days for the node certificate")
     parser.add_argument("--instanceid", required=False, type=str, help="INSTANCE_ID to use")
     parser.add_argument("--cron", action="store_true", help="Only renew when required")
+    parser.add_argument("--cle-algo", required=False, default=os.environ.get('MG_CLE_ALGO_CLASSIQUE', 'x25519'),
+                        help="Algorithme de la cle de chiffrage X-Key (x25519|x448|secp384r1|secp521r1) — defaut: x25519 ou MG_CLE_ALGO_CLASSIQUE")
 
     args = parser.parse_args()
+
+    from millegrilles_messages.messages.cle_entree import ALGORITHMES_CLASSIQUES
+    if args.cle_algo not in ALGORITHMES_CLASSIQUES:
+        print(f"[ERROR] Algo de chiffrage inconnu: {args.cle_algo} — valeurs: {', '.join(ALGORITHMES_CLASSIQUES)}")
+        sys.exit(1)
 
     instance_id = args.instance_id or os.environ['INSTANCE_ID']
 
@@ -79,7 +86,8 @@ def main():
     idmg = cle_ca.enveloppe.idmg
     print(f"[INFO] Retrieved INSTANCE_ID {instance_id} and IDMG {idmg} from Signing CA")
 
-    csr_genere = CleCsrGenere.build(cn=instance_id, idmg=idmg, type_genere=TypeGenere.ED25519, generer_x25519=True)
+    csr_genere = CleCsrGenere.build(cn=instance_id, idmg=idmg, type_genere=TypeGenere.ED25519, algo_classique=args.cle_algo)
+    print(f"[INFO] Encryption key algorithm: {args.cle_algo}")
 
     # 3. Sign the CSR
     builder = CertificateBuilder()
@@ -101,13 +109,13 @@ def main():
         f.write("".join(node_cert_pems))
         f.write("\n")
 
-    # 5. Save the independent X25519 encryption key (loaded by manager via BusConfiguration as manager.xkey.pem)
+    # 5. Save the independent encryption key (loaded by manager via BusConfiguration as manager.xkey.pem)
     xkey_pem_path = os.path.join(millegrilles_root, "secrets/manager.xkey.pem")
-    x25519_pem = csr_genere.get_pem_cle_x25519()
-    if x25519_pem is not None:
+    xkey_pem = csr_genere.get_pem_cle_chiffrement()
+    if xkey_pem is not None:
         with open(xkey_pem_path, 'w') as f:
-            f.write(x25519_pem)
-        print(f"[OK] X25519 encryption key written to {xkey_pem_path}")
+            f.write(xkey_pem)
+        print(f"[OK] {args.cle_algo} encryption key written to {xkey_pem_path}")
 
     print(f"[OK] Node certificate and key written to {node_pem_path}")
 

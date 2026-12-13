@@ -9,6 +9,7 @@ from urllib.parse import urlparse
 
 from millegrilles_instance import Constantes as ContantesInstance
 from millegrilles_messages.messages import Constantes as MilleGrillesConstantes
+from millegrilles_messages.messages.cle_entree import ALGORITHMES_CLASSIQUES
 from millegrilles_messages.bus.BusConfiguration import MilleGrillesBusConfiguration
 
 LOGGING_NAMES = [__name__, 'millegrilles_messages', 'millegrilles_instance']
@@ -204,6 +205,23 @@ class ConfigurationInstance(MilleGrillesBusConfiguration):
     @property
     def instance_name(self) -> str:
         return self.__instance_name
+
+    @property
+    def cle_algo_classique(self) -> str:
+        """Algorithme de la cle de chiffrage des certificats de module/manager (extension X-Key).
+
+        Valeur de config.env (MG_CLE_ALGO_CLASSIQUE) — défaut x25519. Relue a
+        chaque reload_config_env(): le fichier peut etre modifie par un
+        editeur de texte, puis le manager repere le changement au cycle
+        suivant (renouvellement force des certificats).
+        """
+        algo = (self.__millegrille_env.get('MG_CLE_ALGO_CLASSIQUE') or 'x25519').strip()
+        if algo not in ALGORITHMES_CLASSIQUES:
+            raise ValueError(
+                "MG_CLE_ALGO_CLASSIQUE invalide dans config.env: '%s' — valeurs supportees: %s"
+                % (algo, ', '.join(ALGORITHMES_CLASSIQUES))
+            )
+        return algo
 
     @property
     def instance_ports(self) -> dict[str, int]:

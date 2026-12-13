@@ -23,6 +23,7 @@ from millegrilles_messages.messages import Constantes as MillegrillesConstantes
 from millegrilles_messages.messages.CleCertificat import CleCertificat
 from millegrilles_messages.messages.EnveloppeCertificat import EnveloppeCertificat
 from millegrilles_messages.messages.FormatteurMessages import FormatteurMessageMilleGrilles
+from millegrilles_messages.messages.cle_entree import CODE_VERS_NOM_X
 
 LOGGER = logging.getLogger(__name__)
 
@@ -155,11 +156,32 @@ def extract_certificate_configuration(config_file: dict) -> list[CertificateConf
     return certs
 
 
+def algo_chiffrement_certificat(cert_enveloppe: EnveloppeCertificat) -> Optional[str]:
+    """
+    Algorithme de chiffrage (nom canonique: x25519/x448/secp384r1/secp521r1) de la cle
+    X-Key du certificat, d'apres l'extension OID 1.2.3.4.7.
+    Retourne None si le certificat n'a pas d'extension X-Key (legacy) ou si elle est invalide.
+    """
+    try:
+        resultat = cert_enveloppe.get_encryption_public_key_from_cert()
+    except ValueError:
+        return None
+    return CODE_VERS_NOM_X.get(resultat.algo_id)
+
+
 def check_certificates(configuration: ConfigurationInstance, certs: list[CertificateConfiguration]) -> list[CertificateConfiguration]:
     secret_path = configuration.path_millegrilles / "secrets"
 
     to_renew = list()
     init_only = configuration.init_only
+
+    # Politique de chiffrage: lue a chaque appel (config.env peut etre modifie par un
+    # editeur de texte entre deux cycles — le manager la re-detecte sans redemarrage).
+    try:
+        algo_courant = configuration.cle_algo_classique
+    except ValueError as e:
+        LOGGER.error(f"Politique de chiffrage invalide: {e} — verification de l'algorithme des certificats desactivee")
+        algo_courant = None
 
     for cert in certs:
         if cert.get('split'):
@@ -172,6 +194,15 @@ def check_certificates(configuration: ConfigurationInstance, certs: list[Certifi
         except FileNotFoundError:
             to_renew.append(cert)  # Generate new certificate
             continue
+
+        # Renouvellement force quand l'algorithme de chiffrage du certificat differe
+        # de la politique courante (MG_CLE_ALGO_CLASSIQUE dans config.env).
+        if algo_courant is not None:
+            algo_emis = algo_chiffrement_certificat(cert_enveloppe)
+            if algo_emis is not None and algo_emis != algo_courant:
+                LOGGER.info(f"Certificate {cert['name']}: algorithme de chiffrage {algo_emis} -> {algo_courant} (MG_CLE_ALGO_CLASSIQUE), renouvellement force")
+                to_renew.append(cert)
+                continue
 
         info_expiration = cert_enveloppe.calculer_expiration()
         # roles = cert_enveloppe.get_roles
@@ -217,8 +248,9 @@ async def signer_module_core(producer: MilleGrillesPikaMessageProducer, context:
     config = context.configuration
     instance_id = config.instance_id
     idmg = config.idmg
-    # Generate CSR with independent X25519 encryption key
-    clecsr = CleCsrGenere.build(instance_id, idmg, generer_x25519=True)
+    # Generate CSR with independent encryption key (algorithme: politique MG_CLE_ALGO_CLASSIQUE)
+    algo_classique = config.cle_algo_classique
+    clecsr = CleCsrGenere.build(instance_id, idmg, algo_classique=algo_classique)
     csr_str = clecsr.get_pem_csr()
 
     configuration_cert['csr'] = csr_str
@@ -229,18 +261,18 @@ async def signer_module_core(producer: MilleGrillesPikaMessageProducer, context:
     reponse = message_reponse.parsed
     certificat = reponse['certificat']
 
-    # Load X25519 private key if available
-    x25519_key_pem = clecsr.get_pem_cle_x25519()
-    x25519_private_key = None
-    if x25519_key_pem is not None:
+    # Load encryption private key if available (X25519/X448/P-384/P-521 — algorithme detecte au chargement)
+    xkey_pem = clecsr.get_pem_cle_chiffrement()
+    cle_xkey_privee = None
+    if xkey_pem is not None:
         from cryptography.hazmat.primitives.serialization import load_pem_private_key
-        x25519_private_key = load_pem_private_key(
-            x25519_key_pem.encode('utf-8'),
+        cle_xkey_privee = load_pem_private_key(
+            xkey_pem.encode('utf-8'),
             password=None,
         )
 
     # Confirmer correspondance entre certificat et cle
-    clecertificat = CleCertificat.from_pems(clecsr.get_pem_cle(), ''.join(certificat), cle_x25519_privee=x25519_private_key)
+    clecertificat = CleCertificat.from_pems(clecsr.get_pem_cle(), ''.join(certificat), cle_xkey_privee=cle_xkey_privee)
     if clecertificat.cle_correspondent() is False:
         raise Exception("Erreur cert/cle ne correspondent pas")
 
@@ -274,8 +306,9 @@ def signer_module_certissuer(config: ConfigurationInstance, cert_config: Certifi
     instance_id = certificat.subject_common_name
     idmg = certificat.idmg
 
-    # Generate CSR with independent X25519 encryption key
-    cle_csr = CleCsrGenere.build(instance_id, idmg, generer_x25519=True)
+    # Generate CSR with independent encryption key (algorithme: politique MG_CLE_ALGO_CLASSIQUE)
+    algo_classique = config.cle_algo_classique
+    cle_csr = CleCsrGenere.build(instance_id, idmg, algo_classique=algo_classique)
     csr_str = cle_csr.get_pem_csr()
 
     cert_request: dict = cert_config.copy()
@@ -290,17 +323,17 @@ def signer_module_certissuer(config: ConfigurationInstance, cert_config: Certifi
     response_message = response.json()
     certificat = response_message['certificat']
 
-    # Load X25519 private key if available
-    x25519_key_pem = cle_csr.get_pem_cle_x25519()
-    x25519_private_key = None
-    if x25519_key_pem is not None:
+    # Load encryption private key if available (X25519/X448/P-384/P-521 — algorithme detecte au chargement)
+    xkey_pem = cle_csr.get_pem_cle_chiffrement()
+    cle_xkey_privee = None
+    if xkey_pem is not None:
         from cryptography.hazmat.primitives.serialization import load_pem_private_key
-        x25519_private_key = load_pem_private_key(
-            x25519_key_pem.encode('utf-8'),
+        cle_xkey_privee = load_pem_private_key(
+            xkey_pem.encode('utf-8'),
             password=None,
         )
 
-    clecertificat = CleCertificat.from_pems(cle_csr.get_pem_cle(), ''.join(certificat), cle_x25519_privee=x25519_private_key)
+    clecertificat = CleCertificat.from_pems(cle_csr.get_pem_cle(), ''.join(certificat), cle_xkey_privee=cle_xkey_privee)
     if clecertificat.cle_correspondent() is False:
         raise Exception("Erreur cert/cle ne correspondent pas")
 
@@ -452,13 +485,13 @@ async def renew_certificates(context: InstanceContext) -> list[dict]:
                 with open(cert_path, "w") as cert_file:
                     cert_file.write(cert_pem)
 
-                # Save X25519 private key to separate file
-                x25519_pem_bytes = cle_certificat.private_x25519_bytes()
-                if x25519_pem_bytes is not None:
+                # Save encryption private key to separate file (X25519/X448/P-384/P-521 — PKCS#8, algo detecte au chargement)
+                xkey_pem_bytes = cle_certificat.private_x25519_bytes()
+                if xkey_pem_bytes is not None:
                     xkey_path = secrets_path / f"{cert_config_copy['name']}.xkey.pem"
                     with open(xkey_path, "w") as xkey_file:
-                        xkey_file.write(x25519_pem_bytes.decode('utf-8'))
-                    LOGGER.debug(f"X25519 private key saved to {xkey_path}")
+                        xkey_file.write(xkey_pem_bytes.decode('utf-8'))
+                    LOGGER.debug(f"Encryption private key saved to {xkey_path}")
             else:
                 # Combined key/cert pem file
                 pem_path = secrets_path / f"{cert_config_copy['name']}.pem"
@@ -467,13 +500,13 @@ async def renew_certificates(context: InstanceContext) -> list[dict]:
                     pem_file.write("\n")
                     pem_file.write(cert_pem)
 
-                # Save X25519 private key to separate file
-                x25519_pem_bytes = cle_certificat.private_x25519_bytes()
-                if x25519_pem_bytes is not None:
+                # Save encryption private key to separate file (X25519/X448/P-384/P-521 — PKCS#8, algo detecte au chargement)
+                xkey_pem_bytes = cle_certificat.private_x25519_bytes()
+                if xkey_pem_bytes is not None:
                     xkey_path = secrets_path / f"{cert_config_copy['name']}.xkey.pem"
                     with open(xkey_path, "w") as xkey_file:
-                        xkey_file.write(x25519_pem_bytes.decode('utf-8'))
-                    LOGGER.debug(f"X25519 private key saved to {xkey_path}")
+                        xkey_file.write(xkey_pem_bytes.decode('utf-8'))
+                    LOGGER.debug(f"Encryption private key saved to {xkey_path}")
 
             LOGGER.debug(f"Certificate {cert_config_copy['name']} renewed")
             renewed_config.append(cert_config_copy)

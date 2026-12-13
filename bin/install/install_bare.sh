@@ -16,6 +16,7 @@ INSTANCE_DOMAIN="$(hostname -f)"
 MILLEGRILLES_ROOT="${HOME}/.local/${INSTANCE_NAME}"
 TYPE="public"
 FICHE_URL=""
+CLE_ALGO="x25519"
 
 # Parse arguments
 usage() {
@@ -27,6 +28,7 @@ usage() {
   echo "  --domain <domain>  Set the instance domain name (default: ${INSTANCE_DOMAIN})"
   echo "  --type <type>      Installation type: public, prive, protege, secure (default: protege)"
   echo "  --fiche <url>      URL of the fiche file (required)"
+  echo "  --cle-algo <algo>  Encryption key algorithm for module certificates: x25519, x448, secp384r1, secp521r1 (default: x25519)"
   echo "  --help             Display this help message"
   exit 0
 }
@@ -38,11 +40,18 @@ while [[ "$#" -gt 0 ]]; do
     --domain) INSTANCE_DOMAIN="$2"; shift ;;
     --fiche) FICHE_URL="$2"; shift ;;
     --type) TYPE="$2"; shift ;;
+    --cle-algo) CLE_ALGO="$2"; shift ;;
     --help) usage; exit 1 ;;
     *) echo "Unknown parameter: $1"; usage; exit 1 ;;
   esac
   shift
 done
+
+# Validate encryption key algorithm
+case "$CLE_ALGO" in
+  x25519|x448|secp384r1|secp521r1) ;;
+  *) echo "[ERROR] Invalid --cle-algo: $CLE_ALGO (expected x25519, x448, secp384r1 or secp521r1)"; exit 1 ;;
+esac
 
 export MILLEGRILLES_ROOT
 export INSTANCE_NAME
@@ -90,6 +99,7 @@ save_configenv() {
     echo "INSTANCE_DOMAIN=\"${INSTANCE_DOMAIN}\""
     echo "MANAGER_URL=\"https://localhost:2443\""
     echo "SECURITE=\"${SECURITE}\""
+    echo "MG_CLE_ALGO_CLASSIQUE=\"${CLE_ALGO}\""
     echo "MQ_HOSTNAME=${MQ_HOSTNAME}"
     echo "MQ_PORT=${MQ_PORT}"
     echo "MTLS_PORT=${MTLS_PORT}"
@@ -260,7 +270,7 @@ install_public_instance() {
 
   echo "[INFO] Requesting Node Manager Certificate..."
   # "${PATH_VENV}/bin/python3" bin/x509/request_satellite.py
-  "${PATH_VENV}/bin/python3" bin/x509/manager_request.py
+  "${PATH_VENV}/bin/python3" bin/x509/manager_request.py --cle-algo "$CLE_ALGO"
 
   # Generate X448+ML-KEM-1024 backup key pair (PQC backup key distribution)
   echo "[INFO] Generating X448+ML-KEM-1024 backup key pair"

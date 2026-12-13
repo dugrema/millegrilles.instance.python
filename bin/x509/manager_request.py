@@ -30,6 +30,8 @@ def load_dotenv(file: os.PathLike):
 def main():
     parser = argparse.ArgumentParser(description="Generate a node certificate using MilleGrilles library.")
     parser.add_argument("--millegrilles-root", required=False, help="MILLEGRILLES_ROOT directory")
+    parser.add_argument("--cle-algo", required=False, default=None,
+                        help="Algorithme de la cle de chiffrage X-Key (x25519|x448|secp384r1|secp521r1) — defaut: MG_CLE_ALGO_CLASSIQUE de config.env ou x25519")
 
     args = parser.parse_args()
 
@@ -42,11 +44,19 @@ def main():
     config_path = pathlib.Path(millegrilles_root) / "config.env"
     config = load_dotenv(config_path)
 
+    cle_algo = args.cle_algo or config.get('MG_CLE_ALGO_CLASSIQUE') or os.environ.get('MG_CLE_ALGO_CLASSIQUE') or 'x25519'
+
+    from millegrilles_messages.messages.cle_entree import ALGORITHMES_CLASSIQUES
+    if cle_algo not in ALGORITHMES_CLASSIQUES:
+        print(f"[ERROR] Algo de chiffrage inconnu: {cle_algo} — valeurs: {', '.join(ALGORITHMES_CLASSIQUES)}")
+        sys.exit(1)
+
     instance_id = config['INSTANCE_ID']
     idmg = config['IDMG']
 
     # 1. Generate and print the CSR, wait for Certificate PEM
-    csr_genere = CleCsrGenere.build(cn=instance_id, idmg=idmg, type_genere=TypeGenere.ED25519, generer_x25519=True)
+    csr_genere = CleCsrGenere.build(cn=instance_id, idmg=idmg, type_genere=TypeGenere.ED25519, algo_classique=cle_algo)
+    print(f"[INFO] Encryption key algorithm: {cle_algo}")
 
     print(f"Use this CSR to generate the node manager certificate\n{csr_genere.get_pem_csr()}\nPaste the new certificate here, press CTRL+D on a new line (ENTER) to submit.")
 
@@ -73,16 +83,18 @@ def main():
         f.write("\n".join(cert.chaine_pem()))
         f.write("\n")
 
-    # 4. Save the independent X25519 encryption key (loaded by manager as manager.xkey.pem)
+    # 4. Save the independent encryption key (loaded by manager as manager.xkey.pem)
     xkey_pem_path = os.path.join(millegrilles_root, "secrets/manager.xkey.pem")
-    x25519_pem = csr_genere.get_pem_cle_x25519()
-    if x25519_pem is not None:
+    xkey_pem = csr_genere.get_pem_cle_chiffrement()
+    if xkey_pem is not None:
         with open(xkey_pem_path, 'w') as f:
-            f.write(x25519_pem)
-        if cert.get_x25519_public_key_from_cert() is None:
-            print("[WARN] The signed certificate does not contain the X25519 encryption key extension. "
+            f.write(xkey_pem)
+        try:
+            cert.get_encryption_public_key_from_cert()
+        except ValueError:
+            print("[WARN] The signed certificate does not contain the X-Key encryption key extension. "
                   "v2 encryption will not be available for this node.")
-        print(f"[OK] X25519 encryption key written to {xkey_pem_path}")
+        print(f"[OK] {cle_algo} encryption key written to {xkey_pem_path}")
 
     print(f"[OK] Node certificate and key written to {node_pem_path}")
 
