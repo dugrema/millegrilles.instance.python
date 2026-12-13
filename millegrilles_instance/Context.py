@@ -147,6 +147,10 @@ class InstanceContext(MilleGrillesBusContext):
         self.__bus_connector = value
 
     async def get_producer(self) -> MilleGrillesPikaMessageProducer:
+        if self.__bus_connector is None:
+            # Pas encore de connecteur MQ (ex. phase d'initialisation avant runlevel NORMAL).
+            # ValueError: caught by the certificate-renewal retry logic.
+            raise ValueError('MQ bus connector not initialized')
         return await self.__bus_connector.get_producer()
 
     @property

@@ -1,9 +1,12 @@
 import asyncio
 import base64
+import datetime
+import fcntl
 import logging
+import os
 import pathlib
 import secrets
-import datetime
+import time
 
 import math
 
@@ -26,6 +29,45 @@ from millegrilles_messages.messages.FormatteurMessages import FormatteurMessageM
 from millegrilles_messages.messages.cle_entree import CODE_VERS_NOM_X
 
 LOGGER = logging.getLogger(__name__)
+
+# Verrou inter-processus autour du renouvellement des certificats: le manager et
+# le service certs_updater (timer 8h / dépendance Wants= du manager) peuvent
+# tourner concurrentiellement - sans verrou, les deux processus génèrent des
+# paires de clés différentes pour un même nom de certificat et se disputent
+# l'écriture des fichiers (le dernier écrit gagne, la notification KeyMaster
+# peut porter un certificat différent de celui sur disque).
+CONST_RENEW_LOCK_NAME = '.renew_certificates.lock'
+CONST_RENEW_LOCK_TIMEOUT = 120  # Secondes
+CONST_RENEW_LOCK_RETRY_DELAY = 0.5  # Secondes
+
+
+async def _acquire_renew_lock(secrets_path: pathlib.Path, timeout: float = CONST_RENEW_LOCK_TIMEOUT) -> int:
+    """
+    Acquiert le verrou exclusif de renouvellement (flock, inter-processus).
+    Retourne le descripteur de fichier (à transmettre à _release_renew_lock).
+    Lève TimeoutError si le verrou est toujours pris après le délai.
+    """
+    lock_path = secrets_path / CONST_RENEW_LOCK_NAME
+    fd = os.open(str(lock_path), os.O_CREAT | os.O_RDWR, 0o600)
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return fd
+        except OSError:
+            if time.monotonic() >= deadline:
+                os.close(fd)
+                raise TimeoutError("Verrou de renouvellement des certificats toujours acquis (%s)" % lock_path)
+            await asyncio.sleep(CONST_RENEW_LOCK_RETRY_DELAY)
+
+
+def _release_renew_lock(fd: int):
+    try:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
 
 
 def extract_certificate_list(configuration_file: dict):
@@ -364,14 +406,35 @@ async def renew_certificates(context: InstanceContext) -> list[dict]:
     if context.signing_key.enveloppe.calculer_expiration()['expire']:
         raise Exception("Manager certificate is expired - it must be renewed manually")
 
+    secrets_path = context.configuration.path_millegrilles / "secrets"
+
+    # Verrou inter-processus: le manager et le service certs_updater (timer 8h,
+    # dépendance Wants= du manager) peuvent tourner concurrentiellement - sans
+    # verrou, les deux processus génèrent des paires de clés différentes pour un
+    # même certificat et se disputent l'écriture des mêmes fichiers.
+    try:
+        lock_fd = await _acquire_renew_lock(secrets_path)
+    except TimeoutError:
+        LOGGER.warning("Renouvellement des certificats ignoré - un autre renouvellement est en cours")
+        return []
+
+    try:
+        return await _renew_certificates_locked(context, secrets_path)
+    finally:
+        _release_renew_lock(lock_fd)
+
+
+async def _renew_certificates_locked(context: InstanceContext, secrets_path: pathlib.Path) -> list[dict]:
+    """
+    Renouvellement des certificats - appelé avec le verrou de renouvellement acquis
+    (voir renew_certificates).
+    """
     # Process config files
     certs = list()
     configuration_file = load_compose_files(context.securite, context.configuration)
     for file_content in configuration_file:
         new_certs = extract_certificate_configuration(file_content)
         certs.extend(new_certs)
-
-    secrets_path = context.configuration.path_millegrilles / "secrets"
 
     # Generate missing passwords
     passwords_to_generate = check_passwords(context.configuration, certs)
@@ -400,6 +463,18 @@ async def renew_certificates(context: InstanceContext) -> list[dict]:
     # Submit certs
     formatteur = context.formatteur
     for cert_config in certs_to_renew:
+        # Mode initialisation (--init, service certs_updater): ignorer le certificat
+        # du KeyMaster - la notification rotationCertificat ne peut pas être envoyée
+        # en mode init et écrire le certificat sans rotation préalable casserait
+        # l'ordre de sécurité (la rotation doit réussir avant que le nouveau
+        # certificat ne soit utilisé par les modules). Le manager (non-init) s'en
+        # charge avec ses reprises jusqu'à réussite de la rotation.
+        if context.configuration.init_only:
+            domaines_init = cert_config.get('domaines') or []
+            if MillegrillesConstantes.DOMAINE_MAITRE_DES_CLES in domaines_init:
+                LOGGER.info("Certificat KeyMaster %s ignoré en mode --init (rotation laissée au manager)" % cert_config['name'])
+                continue
+
         # Inject local hostname when required
         cert_config_copy: CertificateConfiguration = cert_config.copy()
         try:
@@ -454,14 +529,25 @@ async def renew_certificates(context: InstanceContext) -> list[dict]:
                             old_cert = EnveloppeCertificat.from_file(cert_path)
                             expired = old_cert.not_valid_after <= datetime.datetime.now(tz=pytz.UTC)
                             await rotation_maitredescles(context, old_cert, new_certificate)
-                        except (TimeoutError, ValueError):
-                            if expired:
-                                LOGGER.warning("MaitreDesCles certificate is expired - rotating without warning")
-                            else:
-                                LOGGER.warning("Error rotating certificate for keymaster (not expired), will retry")
-                                continue  # Keep going with other certificates
                         except FileNotFoundError:
                             LOGGER.warning("Old keymaster certificate cannot be loaded, rotating without warning")
+                        except (TimeoutError, ValueError) as e:
+                            # Bus MQ indisponible (ex. phase d'initialisation avant le
+                            # runlevel NORMAL): le certificat n'est PAS écrit - nouvelle
+                            # tentative au passage suivant, l'ordre sécurité
+                            # rotation-avant-écriture est préservé.
+                            if expired:
+                                LOGGER.warning("MaitreDesCles certificate is expired - rotating without warning (%s)" % e)
+                            else:
+                                LOGGER.warning("Error rotating certificate for keymaster (not expired), will retry: %s" % e)
+                                continue  # Keep going with other certificates
+                        except Exception:
+                            # Erreur inattendue de rotation - ne pas bloquer les autres certificats
+                            if expired:
+                                LOGGER.exception("MaitreDesCles certificate is expired - rotating without warning")
+                            else:
+                                LOGGER.exception("Error rotating certificate for keymaster (not expired), will retry")
+                                continue  # Keep going with other certificates
                 except KeyError:
                     pass
 

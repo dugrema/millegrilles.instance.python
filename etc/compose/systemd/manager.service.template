@@ -1,6 +1,10 @@
 [Unit]
 Description=Manager pour instance MilleGrilles {{INSTANCE_NAME}}.
 Wants={{INSTANCE_NAME}}-certs_updater.service {{INSTANCE_NAME}}-middleware.service
+# Laisser certs_updater terminer avant le démarrage du manager (le verrou
+# inter-processus de renew_certificates reste la garantie forte - le timer 8h
+# peut déclencher certs_updater à tout moment).
+After={{INSTANCE_NAME}}-certs_updater.service
 
 [Service]
 Type=simple

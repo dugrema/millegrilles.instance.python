@@ -1,3 +1,4 @@
+import asyncio
 import logging
 
 from asyncio import TaskGroup
@@ -15,6 +16,8 @@ from millegrilles_messages.bus.PikaChannel import MilleGrillesPikaChannel
 from millegrilles_messages.bus.PikaQueue import MilleGrillesPikaQueueConsumer, RoutingKey
 from millegrilles_messages.messages.MessagesModule import MessageWrapper
 
+CONST_MGBUS_SHUTDOWN_TIMEOUT = 15  # Seconds to wait for the bus connector run task to stop
+
 
 class MgbusHandler(MgbusHandlerInterface):
     """
@@ -26,6 +29,9 @@ class MgbusHandler(MgbusHandlerInterface):
         self.__logger = logging.getLogger(__name__+'.'+self.__class__.__name__)
         self.__manager = manager
         self.__task_group: Optional[TaskGroup] = None
+        # Channels created by register() and the connector run task - kept for unregister()
+        self.__channels: list[MilleGrillesPikaChannel] = list()
+        self.__bus_task: Optional[asyncio.Task] = None
 
     async def run(self):
         self.__logger.debug("MgbusHandler thread started")
@@ -45,6 +51,9 @@ class MgbusHandler(MgbusHandlerInterface):
         await self.__manager.context.wait()
 
     async def register(self):
+        if self.__bus_task is not None and self.__bus_task.done() is False:
+            raise RuntimeError('MQ bus is already registered')
+
         self.__logger.info("Register with the MQ Bus")
 
         context = self.__manager.context
@@ -61,20 +70,66 @@ class MgbusHandler(MgbusHandlerInterface):
 
         channel_exclusive = create_exclusive_q_channel(context, self.on_exclusive_message)
         await self.__manager.context.bus_connector.add_channel(channel_exclusive)
+        self.__channels.append(channel_exclusive)
 
         channel_requests = create_requests_channel(instance_id, niveau_securite_ajuste, context, self.on_request_message)
         await self.__manager.context.bus_connector.add_channel(channel_requests)
+        self.__channels.append(channel_requests)
 
         if self.__task_group is None:
             raise TypeError("Task Group not initialized")
 
         # Start mgbus connector thread
-        self.__task_group.create_task(self.__manager.context.bus_connector.run())
+        self.__bus_task = self.__task_group.create_task(self.__manager.context.bus_connector.run())
 
     async def unregister(self):
+        """
+        Arrêt gracieux du bus MQ: ferme les canaux du gestionnaire et arrête le
+        connecteur (sans arrêter l'application). Le bus peut être rétabli par un
+        appel ultérieur à register() - par exemple après le renouvellement du
+        certificat manager (changement de runlevel), pour que la connexion MQ
+        soit rétablie avec le nouveau certificat.
+        """
         self.__logger.info("Unregister from the MQ Bus")
-        # await self.__manager.context.bus_connector.()
-        raise NotImplementedError('Stop mgbus thread / unregister all channels')
+
+        try:
+            bus_connector = self.__manager.context.bus_connector
+        except Exception:
+            bus_connector = None
+
+        if bus_connector is not None:
+            # Fermer les canaux du gestionnaire (cessation de la consommation, fermeture des files)
+            for channel in self.__channels:
+                try:
+                    await bus_connector.remove_channel(channel)
+                except Exception:
+                    self.__logger.exception("Error removing MQ channel during unregister")
+            self.__channels.clear()
+
+            # Arrêter le connecteur et attendre la fin de sa tâche d'exécution
+            if self.__bus_task is not None:
+                try:
+                    await bus_connector.shutdown()
+                except Exception:
+                    self.__logger.exception("Error during MQ bus connector shutdown")
+
+                try:
+                    await asyncio.wait_for(self.__bus_task, CONST_MGBUS_SHUTDOWN_TIMEOUT)
+                except asyncio.TimeoutError:
+                    self.__logger.warning("MQ bus connector did not stop in %d secs - cancelling" % CONST_MGBUS_SHUTDOWN_TIMEOUT)
+                    self.__bus_task.cancel()
+                    try:
+                        await self.__bus_task
+                    except asyncio.CancelledError:
+                        pass
+                    except Exception:
+                        self.__logger.exception("Error while cancelling MQ bus connector task")
+                except Exception:
+                    self.__logger.exception("Error waiting for MQ bus connector task to complete")
+                finally:
+                    self.__bus_task = None
+
+        self.__logger.info("Unregistered from the MQ Bus")
 
     async def on_exclusive_message(self, message: MessageWrapper):
         # Authorization check

@@ -118,7 +118,7 @@ async def main():
             LOGGER.exception("Error initializing manager")
             sys.exit(2)
         else:
-            LOGGER.info("Error setting-up secrets, will start running anyway and try again: %s" % e)
+            LOGGER.warning("Error setting-up secrets, will start running anyway and try again: %s" % e, exc_info=True)
 
     if config.init_only:
         LOGGER.info("Manager initialization completed")
