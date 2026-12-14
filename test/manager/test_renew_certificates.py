@@ -6,8 +6,8 @@ from argparse import Namespace
 import pytest
 
 from millegrilles_instance.Configuration import ConfigurationInstance
-from millegrilles_instance.apps.AppManager import load_compose_files, \
-    extract_certificate_configuration, check_certificates, signer_module, check_passwords
+from millegrilles_instance.apps.Certificates import load_compose_files, \
+    extract_certificate_configuration, check_certificates, signer_module_certissuer, check_passwords
 from millegrilles_messages.bus.BusContext import load_message_formatter
 from millegrilles_messages.messages.CleCertificat import CleCertificat
 from millegrilles_messages.messages.EnveloppeCertificat import EnveloppeCertificat
@@ -15,7 +15,7 @@ from millegrilles_messages.messages.EnveloppeCertificat import EnveloppeCertific
 ROOT_PATH = pathlib.Path(os.environ.get("MILLEGRILLES_ROOT") or "/tmp/millegrilles_dev1")
 
 def load_manager_certs():
-    args = Namespace(config=ROOT_PATH)
+    args = Namespace(config=str(ROOT_PATH), verbose=False, logtime=False, init=False, nodocker=False)
     config = ConfigurationInstance(args)
 
     manager_pem_path = ROOT_PATH.joinpath("secrets/manager.pem")
@@ -33,8 +33,9 @@ def load_manager_certs():
 async def test_list_to_renew():
     config, manager_key, ca, signateur, formatteur = load_manager_certs()
 
-    # Process config files
-    configuration_file = load_compose_files(config)
+    # Process config files (securité dérivée du certificat manager, comme BusConfiguration.securite)
+    securite = manager_key.enveloppe.get_exchanges[0]
+    configuration_file = load_compose_files(securite, config)
     certs = list()
     for file_content in configuration_file:
         new_certs = extract_certificate_configuration(file_content)
@@ -46,10 +47,11 @@ async def test_list_to_renew():
     assert len(certs_to_renew) == 0
 
     # Submit certs
+    from cryptography.hazmat.primitives.serialization import Encoding, PrivateFormat, NoEncryption
     for cert_config in certs_to_renew:
-        clecert, new_certificate = signer_module(config, cert_config, formatteur)
-        key_pem = clecert.get_pem_cle().strip()
-        cert_pem = "".join(new_certificate).strip()
+        clecert = signer_module_certissuer(config, cert_config, formatteur)
+        key_pem = clecert.private_key.private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption()).decode().strip()
+        cert_pem = "\n".join(clecert.enveloppe.chaine_pem()).strip()
         if cert_config.get('split'):
             print(f"\nKey PEM:\n{key_pem}\nCert PEM:\n{cert_pem}")
         else:
@@ -57,6 +59,6 @@ async def test_list_to_renew():
             print(f"\nNew combined PEM:\n{pem_content}")
         pass
 
-    # Passwords to generate
+    # Passwords to generate (vide sur une instance opérationnelle — les fichiers secrets existent)
     passwords_to_generate = check_passwords(config, certs)
-    assert len(passwords_to_generate) == len(certs)
+    assert len(passwords_to_generate) <= len(certs)

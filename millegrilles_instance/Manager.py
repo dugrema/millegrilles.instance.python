@@ -37,6 +37,9 @@ class InstanceManager:
         self.__loop = asyncio.get_event_loop()
         self.__reload_configuration = asyncio.Event()
         self.__runlevel_changed = asyncio.Event()
+        # True if any certificate was renewed during setup (runlevel LOCAL or NORMAL).
+        # Running containers must be RESTARTED (not reloaded) to pick up the new certs.
+        self.__certificates_renewed = False
 
         self.__loop = asyncio.get_event_loop()
         self.__reload_configuration = asyncio.Event()
@@ -177,7 +180,9 @@ class InstanceManager:
 
         # Try to refresh local certificates when local certissuer is available
         if await check_certissuer_available(self.context):
-            await renew_certificates(self.context)
+            renewed = await renew_certificates(self.context)
+            if renewed:
+                self.__certificates_renewed = True
             self.context.certificates_generated.set()
 
         self.__logger.info("Runlevel LOCAL done")
@@ -218,7 +223,9 @@ class InstanceManager:
             self.__logger.exception("Error pushing backup public key to topology")
 
         # Refresh certificates using bus (e.g. when local certissuer not available)
-        await renew_certificates(self.context)
+        renewed = await renew_certificates(self.context)
+        if renewed:
+            self.__certificates_renewed = True
 
         # Always release this flag to let Certificate thread proceed
         self.context.certificates_generated.set()
@@ -235,13 +242,24 @@ class InstanceManager:
 
         if not self.context.configuration.is_docker_disabled:
             reload_middleware(instance_name)
-            try:
-                reload_compose_applications(instance_name, update_certs=False)
-            except CalledProcessError:
+            if self.__certificates_renewed:
+                # Des certificats ont été renouvelés pendant l'installation (ex. changement
+                # d'algorithme dans config.env): les conteneurs en cours d'exécution doivent
+                # être REDÉMARRÉS (le reload compose ne les recrée pas) pour charger les
+                # nouveaux certificats. Même comportement que le thread de renouvellement horaire.
+                self.__logger.info("Certificates renewed during setup, restarting applications")
                 try:
-                    restart_compose_applications(instance_name)
+                    await asyncio.to_thread(restart_compose_applications, instance_name)
                 except CalledProcessError:
                     self.__logger.exception("Error during applications restart - applications will not be available until fixed")
+            else:
+                try:
+                    reload_compose_applications(instance_name, update_certs=False)
+                except CalledProcessError:
+                    try:
+                        restart_compose_applications(instance_name)
+                    except CalledProcessError:
+                        self.__logger.exception("Error during applications restart - applications will not be available until fixed")
 
         self.__logger.info("Runlevel normal READY")
 
