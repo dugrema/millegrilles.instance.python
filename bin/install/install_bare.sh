@@ -16,7 +16,7 @@ INSTANCE_DOMAIN="$(hostname -f)"
 MILLEGRILLES_ROOT="${HOME}/.local/${INSTANCE_NAME}"
 TYPE="public"
 FICHE_URL=""
-CLE_ALGO="x25519"
+CLE_ALGO="secp384r1"
 
 # Parse arguments
 usage() {
@@ -28,7 +28,7 @@ usage() {
   echo "  --domain <domain>  Set the instance domain name (default: ${INSTANCE_DOMAIN})"
   echo "  --type <type>      Installation type: public, prive, protege, secure (default: protege)"
   echo "  --fiche <url>      URL of the fiche file (required)"
-  echo "  --cle-algo <algo>  Encryption key algorithm for module certificates: x25519, x448, secp384r1, secp521r1 (default: x25519)"
+  echo "  --cle-algo <algo>  Encryption key algorithm for module certificates: x25519, x448, secp384r1, secp521r1 (default: secp384r1)"
   echo "  --help             Display this help message"
   exit 0
 }

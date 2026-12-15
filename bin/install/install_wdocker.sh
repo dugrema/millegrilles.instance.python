@@ -18,7 +18,7 @@ TYPE="protege"
 FICHE_URL=""
 EXISTING_CA_CERT=""
 CA_MASTER_KEY=""
-CLE_ALGO="x25519"
+CLE_ALGO="secp384r1"
 
 # Check if all apt packages are installed and docker is available to the user
 "${REPO_ROOT}/bin/install/env_check.sh"
@@ -35,7 +35,7 @@ usage() {
   echo "  --fiche <url>      URL of the fiche file (required for non-protege types)"
   echo "  --ca <path>        Path to an existing Root CA certificate"
   echo "  --cakey <path>     Path to the system's master key with CA certificate - password to be provided in console"
-  echo "  --cle-algo <algo>  Encryption key algorithm for module certificates: x25519, x448, secp384r1, secp521r1 (default: x25519)"
+  echo "  --cle-algo <algo>  Encryption key algorithm for module certificates: x25519, x448, secp384r1, secp521r1 (default: secp384r1)"
   echo "  --help             Display this help message"
   exit 0
 }
