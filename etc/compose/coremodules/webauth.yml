@@ -1,6 +1,6 @@
 services:
   webauth:
-    image: nexus.maple.maceroc.com/docker_millegrilles/millegrilles/webauth_rust:2026.7.23
+    image: nexus.maple.maceroc.com/docker_millegrilles/millegrilles/webauth_rust:2026.9.25
     x-millegrilles-certificat:
       roles:
         - webauth
@@ -21,6 +21,7 @@ services:
       - MG_REDIS_PASSWORD_FILE=/run/secrets/redis.txt
       - MG_WEBAUTH_SESSION_PASSWORD_FILE=/run/secrets/webauthsession.txt
       - KEYFILE=/run/secrets/key_cert.pem
+      - XKEYFILE=/run/secrets/xkey.pem
       - CAFILE=/run/secrets/millegrille.cert.pem
     deploy:
       resources:
@@ -36,6 +37,8 @@ services:
     secrets:
       - source: webauth
         target: key_cert.pem
+      - source: webauth_xkey
+        target: xkey.pem
       - source: passwd_redis
         target: redis.txt
       - source: passwd_webauthsession
@@ -54,6 +57,8 @@ configs:
 secrets:
   webauth:
     file: ${MILLEGRILLES_ROOT}/secrets/webauth.pem
+  webauth_xkey:
+    file: ${MILLEGRILLES_ROOT}/secrets/webauth.xkey.pem
   passwd_redis:
     file: ${MILLEGRILLES_ROOT}/secrets/redis.txt
   passwd_webauthsession:
